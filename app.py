@@ -3,6 +3,13 @@ import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
 import seaborn as sns
+from io import BytesIO
+from datetime import datetime
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.units import mm
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
 
 from sklearn.model_selection import train_test_split, StratifiedKFold, cross_val_score
 from sklearn.pipeline import Pipeline
@@ -175,6 +182,98 @@ def hero(eyebrow, title, subtitle):
 def metric_card(label, value, help_text=None):
     st.metric(label, value, help=help_text)
 
+def build_prediction_pdf(record):
+    """Create a downloadable PDF summary for one prediction."""
+    buffer = BytesIO()
+    doc = SimpleDocTemplate(
+        buffer, pagesize=A4, rightMargin=18*mm, leftMargin=18*mm,
+        topMargin=18*mm, bottomMargin=18*mm
+    )
+    styles = getSampleStyleSheet()
+    styles.add(ParagraphStyle(
+        name="PlantTitle", parent=styles["Title"],
+        textColor=colors.HexColor("#245B3D"), fontSize=20, leading=24,
+        spaceAfter=8
+    ))
+    styles.add(ParagraphStyle(
+        name="PlantBody", parent=styles["BodyText"],
+        textColor=colors.HexColor("#405448"), leading=15
+    ))
+    story = [
+        Paragraph("PlantVision AI", styles["PlantTitle"]),
+        Paragraph("Plant Growth Milestone — Prediction Report", styles["Heading2"]),
+        Paragraph(f"Generated: {record['timestamp']}", styles["PlantBody"]),
+        Spacer(1, 8*mm),
+        Paragraph("Prediction result", styles["Heading2"]),
+        Paragraph(f"<b>Predicted class:</b> {record['predicted']}", styles["PlantBody"]),
+        Paragraph(f"<b>Model:</b> {record['model']}", styles["PlantBody"]),
+        Spacer(1, 5*mm),
+        Paragraph("Input conditions", styles["Heading2"])
+    ]
+    rows = [["Parameter", "Value"]] + [[str(k), str(v)] for k, v in record["input"].items()]
+    table = Table(rows, colWidths=[75*mm, 85*mm])
+    table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#245B3D")),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("GRID", (0, 0), (-1, -1), .4, colors.HexColor("#DCE7DC")),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F3F8F3")]),
+        ("PADDING", (0, 0), (-1, -1), 8),
+    ]))
+    story += [
+        table, Spacer(1, 8*mm),
+        Paragraph("Interpretation note", styles["Heading2"]),
+        Paragraph(
+            "This result is a machine-learning estimate based on the project's dataset. "
+            "Class 0 and Class 1 retain the dataset's original labels; their biological "
+            "meaning depends on the target definition used by the project. "
+            "Any care suggestions in the application are simple data-relative prompts, "
+            "not professional agronomic advice.",
+            styles["PlantBody"]
+        )
+    ]
+    doc.build(story)
+    return buffer.getvalue()
+
+def make_care_suggestions(row, dataset):
+    """Generate transparent, data-relative prompts rather than prescriptive advice."""
+    suggestions = []
+    for col, label in [
+        ("Sunlight_Hours", "Paparan cahaya"),
+        ("Temperature", "Suhu"),
+        ("Humidity", "Kelembapan")
+    ]:
+        median = float(dataset[col].median())
+        value = float(row[col])
+        if value < median:
+            suggestions.append(
+                f"{label}: nilai input ({value:g}) berada di bawah median dataset ({median:.2f}). "
+                "Periksa apakah kondisi ini sesuai kebutuhan spesies tanaman."
+            )
+        elif value > median:
+            suggestions.append(
+                f"{label}: nilai input ({value:g}) berada di atas median dataset ({median:.2f}). "
+                "Pantau kondisi tanaman dan hindari perubahan lingkungan secara mendadak."
+            )
+        else:
+            suggestions.append(
+                f"{label}: nilai input berada dekat median dataset ({median:.2f}); "
+                "gunakan sebagai pembanding, bukan standar ideal."
+            )
+
+    if int(row["Water_Frequency"]) == 1:
+        suggestions.append("Penyiraman dipilih bi-weekly. Periksa kelembapan media tanam sebelum menentukan jadwal berikutnya.")
+    elif int(row["Water_Frequency"]) == 3:
+        suggestions.append("Penyiraman dipilih daily. Pastikan drainase baik dan media tidak terus-menerus tergenang.")
+    else:
+        suggestions.append("Penyiraman dipilih weekly. Sesuaikan jadwal dengan kelembapan tanah dan kebutuhan spesies.")
+
+    if int(row["Fertilizer_Type"]) == 1:
+        suggestions.append("Jenis pupuk dipilih none. Evaluasi kebutuhan nutrisi berdasarkan jenis tanaman dan kondisi media.")
+    else:
+        suggestions.append("Catat jenis pupuk yang digunakan dan ikuti dosis pada label produk; hindari pemupukan berlebihan.")
+
+    return suggestions
+
 # ============================================================
 # LOAD + TRAIN
 # ============================================================
@@ -196,7 +295,7 @@ with st.sidebar:
     st.markdown("---")
     page = st.radio(
         "MENU UTAMA",
-        ["Home Dashboard", "Plant Prediction", "Model Evaluation", "Dataset Explorer", "About Project"],
+        ["Home Dashboard", "Plant Prediction", "Prediction History", "Model Evaluation", "Dataset Explorer", "About Project"],
         label_visibility="visible"
     )
     st.markdown("---")
@@ -299,94 +398,149 @@ elif page == "Plant Prediction":
             "Water_Frequency": MAP_WATER[water_label],
             "Fertilizer_Type": MAP_FERTILIZER[fertilizer_label]
         }], columns=FEATURES)
-
         chosen_model = models[selected_model]
         predicted = chosen_model.predict(input_df)[0]
         predicted_text = str(predicted)
-        positive_class = predicted_text in ["1", "1.0", "True"]
-        result_label = "Growth Milestone: Class 1" if positive_class else "Growth Milestone: Class 0"
-
-        st.session_state["last_prediction"] = {
-            "model": selected_model,
-            "predicted": predicted_text,
-            "input": {
-                "Sunlight Hours": sunlight,
-                "Temperature": temperature,
-                "Humidity": humidity,
-                "Soil Type": soil_label.title(),
-                "Water Frequency": water_label.title(),
-                "Fertilizer Type": fertilizer_label.title()
-            }
+        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        input_summary = {
+            "Sunlight Hours": sunlight, "Temperature": temperature, "Humidity": humidity,
+            "Soil Type": soil_label.title(), "Water Frequency": water_label.title(),
+            "Fertilizer Type": fertilizer_label.title()
         }
+        record = {"timestamp": timestamp, "model": selected_model,
+                  "predicted": predicted_text, "input": input_summary}
+        st.session_state["last_prediction"] = record
+        if "prediction_history" not in st.session_state:
+            st.session_state["prediction_history"] = []
+        st.session_state["prediction_history"].insert(0, record)
+        st.session_state["prediction_history"] = st.session_state["prediction_history"][:100]
 
+    if st.session_state.get("last_prediction"):
+        record = st.session_state["last_prediction"]
+        predicted_text = record["predicted"]
+        input_values = record["input"]
+        result_label = "Growth Milestone: Class 1" if predicted_text in ["1", "1.0", "True"] else "Growth Milestone: Class 0"
         st.markdown("---")
         st.markdown('<div class="section-kicker">YOUR PREDICTION</div>', unsafe_allow_html=True)
         st.markdown(f"""
         <div class="result-card">
-          <div class="small-muted">MODEL RESULT · {selected_model}</div>
+          <div class="small-muted">MODEL RESULT · {record['model']}</div>
           <h2 style="font-size:1.8rem;margin-top:8px;">{result_label}</h2>
           <p style="margin-bottom:0;">Output kelas model: <b>{predicted_text}</b></p>
         </div>
         """, unsafe_allow_html=True)
 
-        if hasattr(chosen_model, "predict_proba"):
-            probabilities = chosen_model.predict_proba(input_df)[0]
-            classes = chosen_model.classes_
-            prob_df = pd.DataFrame({
-                "Kelas": [str(x) for x in classes],
-                "Probabilitas": probabilities
-            }).sort_values("Probabilitas", ascending=False)
+        latest_input = pd.DataFrame([{
+            "Sunlight_Hours": input_values["Sunlight Hours"],
+            "Temperature": input_values["Temperature"],
+            "Humidity": input_values["Humidity"],
+            "Soil_Type": MAP_SOIL[input_values["Soil Type"].lower()],
+            "Water_Frequency": MAP_WATER[input_values["Water Frequency"].lower()],
+            "Fertilizer_Type": MAP_FERTILIZER[input_values["Fertilizer Type"].lower()]
+        }], columns=FEATURES)
+        latest_model = models[record["model"]]
+        probabilities = latest_model.predict_proba(latest_input)[0] if hasattr(latest_model, "predict_proba") else None
 
-            best_probability = float(np.max(probabilities))
+        if probabilities is not None:
+            classes = latest_model.classes_
+            actual_class = latest_model.predict(latest_input)[0]
+            selected_probability = float(probabilities[list(classes).index(actual_class)])
             m1, m2, m3 = st.columns(3)
-            with m1:
-                st.metric("Model digunakan", selected_model)
-            with m2:
-                st.metric("Kelas prediksi", predicted_text)
-            with m3:
-                st.metric("Probabilitas kelas terpilih", f"{best_probability:.1%}")
-
+            with m1: st.metric("Model digunakan", record["model"])
+            with m2: st.metric("Kelas prediksi", predicted_text)
+            with m3: st.metric("Probabilitas kelas terpilih", f"{selected_probability:.1%}")
             st.subheader("Prediction probability")
-            prob_left, prob_right = st.columns([1.35, 1])
-            with prob_left:
+            left, right = st.columns([1.35, 1])
+            with left:
                 fig, ax = plt.subplots(figsize=(7, 3.2))
-                bar_colors = ["#2D6846" if str(cls) == predicted_text else "#A9C9AE"
-                              for cls in classes]
                 bars = ax.barh([f"Class {x}" for x in classes], probabilities,
-                               color=bar_colors, height=.52)
+                               color=["#2D6846" if str(x) == predicted_text else "#A9C9AE" for x in classes])
                 ax.set_xlim(0, 1)
                 ax.set_xlabel("Probability")
-                ax.set_title("Probability by predicted class")
                 ax.grid(axis="x", alpha=.18)
                 ax.spines[["top", "right", "left"]].set_visible(False)
                 for bar, value in zip(bars, probabilities):
-                    ax.text(min(value + .025, .91), bar.get_y() + bar.get_height()/2,
-                            f"{value:.1%}", va="center", fontsize=10)
+                    ax.text(min(value + .02, .9), bar.get_y()+bar.get_height()/2, f"{value:.1%}", va="center")
                 fig.tight_layout()
                 st.pyplot(fig, use_container_width=True)
                 plt.close(fig)
-            with prob_right:
-                st.markdown("**Probability details**")
-                st.dataframe(
-                    prob_df.style.format({"Probabilitas": "{:.1%}"}),
-                    hide_index=True, use_container_width=True
-                )
-                st.caption("Probabilitas adalah keluaran model, bukan jaminan tingkat keberhasilan tanaman.")
+            with right:
+                st.dataframe(pd.DataFrame({
+                    "Kelas": [str(x) for x in classes],
+                    "Probabilitas": [f"{x:.1%}" for x in probabilities]
+                }), hide_index=True, use_container_width=True)
+                st.caption("Probabilitas adalah keluaran model, bukan jaminan hasil biologis.")
+
+        st.subheader("Plant condition visualization")
+        chart_data = pd.DataFrame({
+            "Parameter": ["Sunlight Hours", "Temperature", "Humidity"],
+            "Input": [input_values["Sunlight Hours"], input_values["Temperature"], input_values["Humidity"]],
+            "Median dataset": [df["Sunlight_Hours"].median(), df["Temperature"].median(), df["Humidity"].median()]
+        })
+        fig, ax = plt.subplots(figsize=(8, 3.4))
+        pos = np.arange(len(chart_data))
+        ax.bar(pos-.18, chart_data["Input"], .36, label="Input tanaman", color="#2D6846")
+        ax.bar(pos+.18, chart_data["Median dataset"], .36, label="Median dataset", color="#A9C9AE")
+        ax.set_xticks(pos, chart_data["Parameter"])
+        ax.set_title("Input dibandingkan dengan median dataset")
+        ax.legend(frameon=False)
+        ax.grid(axis="y", alpha=.18)
+        ax.spines[["top", "right"]].set_visible(False)
+        fig.tight_layout()
+        st.pyplot(fig, use_container_width=True)
+        plt.close(fig)
+
+        st.subheader("Plant health recommendations")
+        st.caption("Saran ini membandingkan input dengan dataset dan bukan diagnosis atau rekomendasi agronomi profesional.")
+        recommendation_row = {
+            "Sunlight_Hours": input_values["Sunlight Hours"],
+            "Temperature": input_values["Temperature"],
+            "Humidity": input_values["Humidity"],
+            "Water_Frequency": MAP_WATER[input_values["Water Frequency"].lower()],
+            "Fertilizer_Type": MAP_FERTILIZER[input_values["Fertilizer Type"].lower()]
+        }
+        for suggestion in make_care_suggestions(recommendation_row, df):
+            st.markdown(f"- {suggestion}")
 
         st.subheader("Input summary")
-        summary = st.session_state["last_prediction"]["input"]
-        s1, s2, s3 = st.columns(3)
-        with s1:
-            st.metric("☀️ Sunlight Hours", f'{summary["Sunlight Hours"]:g}')
-            st.metric("🌡️ Temperature", f'{summary["Temperature"]:g}')
-        with s2:
-            st.metric("💧 Humidity", f'{summary["Humidity"]:g}')
-            st.metric("🪴 Soil Type", summary["Soil Type"])
-        with s3:
-            st.metric("🚿 Water Frequency", summary["Water Frequency"])
-            st.metric("🌿 Fertilizer Type", summary["Fertilizer Type"])
+        c1, c2, c3 = st.columns(3)
+        with c1:
+            st.metric("☀️ Sunlight Hours", f'{input_values["Sunlight Hours"]:g}')
+            st.metric("🌡️ Temperature", f'{input_values["Temperature"]:g}')
+        with c2:
+            st.metric("💧 Humidity", f'{input_values["Humidity"]:g}')
+            st.metric("🪴 Soil Type", input_values["Soil Type"])
+        with c3:
+            st.metric("🚿 Water Frequency", input_values["Water Frequency"])
+            st.metric("🌿 Fertilizer Type", input_values["Fertilizer Type"])
 
-        st.caption("Hasil merupakan estimasi berdasarkan pola pada dataset dan model yang dipilih. Kelas 0/1 mengikuti label pada dataset; interpretasi biologisnya perlu merujuk pada definisi target project.")
+        st.download_button("⬇️ Download prediction report (PDF)",
+                           data=build_prediction_pdf(record),
+                           file_name="plantvision_prediction_report.pdf",
+                           mime="application/pdf")
+        st.caption("Class 0/1 mengikuti label asli dataset. Interpretasi biologis perlu merujuk pada definisi target project.")
+
+elif page == "Prediction History":
+    hero("PREDICTION RECORDS", "Prediction History",
+         "Riwayat prediksi yang tersimpan selama sesi aplikasi ini aktif.")
+    history = st.session_state.get("prediction_history", [])
+    if not history:
+        st.info("Belum ada riwayat prediksi. Jalankan prediksi terlebih dahulu.")
+    else:
+        st.metric("Total prediksi tersimpan", len(history))
+        history_df = pd.DataFrame([{
+            "Waktu": item["timestamp"], "Model": item["model"],
+            "Predicted Class": item["predicted"], **item["input"]
+        } for item in history])
+        st.dataframe(history_df, use_container_width=True, hide_index=True)
+        st.download_button("⬇️ Export history (CSV)",
+                           data=history_df.to_csv(index=False).encode("utf-8"),
+                           file_name="plantvision_prediction_history.csv",
+                           mime="text/csv")
+        if st.button("Clear prediction history"):
+            st.session_state["prediction_history"] = []
+            st.session_state.pop("last_prediction", None)
+            st.rerun()
 
 # ============================================================
 # 3. MODEL EVALUATION
