@@ -1,10 +1,13 @@
-# Plant Growth Milestone Predictor
+# PlantVision AI — Plant Growth Milestone Predictor
 
-Streamlit application based on the uploaded Colab notebook.
+Five-page Streamlit dashboard based on the uploaded Colab notebook.
 
-## Files
-- `app.py`: interactive prediction app and model evaluation.
-- `requirements.txt`: Python dependencies.
+## Pages
+1. Home Dashboard
+2. Plant Prediction
+3. Model Evaluation
+4. Dataset Explorer
+5. About Project
 
 ## Run locally
 ```bash
@@ -13,15 +16,10 @@ streamlit run app.py
 ```
 
 ## Deploy
-1. Create a GitHub repository.
-2. Upload `app.py` and `requirements.txt`.
-3. Open https://share.streamlit.io/ and sign in with GitHub.
-4. Create app, choose this repository, branch `main`, main file `app.py`.
-5. Deploy.
+Upload `app.py`, `requirements.txt`, and `README.md` to a GitHub repository. In Streamlit Community Cloud, create an app using branch `main` and main file `app.py`.
 
-## Data source
-The notebook reads a Google Sheets CSV export using its spreadsheet ID and GID.
-The spreadsheet must be accessible to the deployed app (share it as Viewer to anyone with the link, if permitted by your project owner).
+## Data
+Uses the same Google Sheets CSV export referenced in the notebook. The sheet must be accessible to the deployed app.
 
-## Notes
-The app cleans duplicate rows and missing values, then trains Logistic Regression, Decision Tree (max_depth=3), and Gaussian Naive Bayes models. It uses a preprocessing pipeline with standard scaling for numeric columns and one-hot encoding for categorical columns. This makes categorical inputs suitable for a web form and avoids fitting preprocessing on the full dataset before the train/test split.
+## Modeling
+Uses the notebook's feature names and categorical mappings, stratified 80/20 split with random_state=42, Logistic Regression and Gaussian Naive Bayes with StandardScaler pipelines, and Decision Tree with max_depth=3. Evaluation metrics are calculated on the same held-out test split.

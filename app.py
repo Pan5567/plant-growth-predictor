@@ -2,56 +2,85 @@ import streamlit as st
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
+import seaborn as sns
+
 from sklearn.model_selection import train_test_split, StratifiedKFold, cross_val_score
-from sklearn.compose import ColumnTransformer
 from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import StandardScaler, OneHotEncoder
-from sklearn.impute import SimpleImputer
+from sklearn.preprocessing import StandardScaler
 from sklearn.linear_model import LogisticRegression
 from sklearn.tree import DecisionTreeClassifier
 from sklearn.naive_bayes import GaussianNB
-from sklearn.metrics import accuracy_score, f1_score, confusion_matrix, classification_report
+from sklearn.metrics import (
+    accuracy_score, f1_score, confusion_matrix,
+    classification_report, precision_score, recall_score
+)
 
-st.set_page_config(page_title="Plant Growth Predictor", page_icon="🌱", layout="wide")
+# ============================================================
+# PAGE CONFIG + VISUAL DESIGN
+# ============================================================
+st.set_page_config(
+    page_title="PlantVision AI | Growth Predictor",
+    page_icon="🌱",
+    layout="wide",
+    initial_sidebar_state="expanded"
+)
 
 st.markdown("""
 <style>
-.stApp {
-    background-color: #F5F8F3;
-}
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap');
 
-section[data-testid="stSidebar"] {
-    background-color: #173D30;
+html, body, [class*="css"] { font-family: 'DM Sans', sans-serif; }
+.stApp { background: #F5F8F4; color: #1E3328; }
+[data-testid="stHeader"] { background: rgba(245,248,244,0.92); }
+.block-container { padding-top: 2rem; padding-bottom: 3rem; max-width: 1440px; }
+h1, h2, h3 { font-family: 'Manrope', sans-serif !important; color: #183D2C; }
+h1 { letter-spacing: -1.2px; font-weight: 800 !important; }
+p, label, .stMarkdown { color: #52665A; }
+section[data-testid="stSidebar"] { background: #173D2D; border-right: 1px solid #244C3A; }
+section[data-testid="stSidebar"] * { color: #F3F7F1 !important; }
+section[data-testid="stSidebar"] [data-testid="stRadio"] label { 
+    background: rgba(255,255,255,0.055); padding: 9px 12px; border-radius: 10px; margin: 3px 0;
 }
-
-section[data-testid="stSidebar"] * {
-    color: white;
-}
-
-h1, h2, h3 {
-    color: #244F3A;
-    font-weight: 700;
-}
-
 div[data-testid="stMetric"] {
-    background: white;
-    padding: 20px;
-    border-radius: 15px;
-    border: 1px solid #E3EBE2;
+    background: #FFFFFF; border: 1px solid #E3EBE2; border-radius: 16px;
+    padding: 17px 18px; box-shadow: 0 5px 18px rgba(30,65,43,0.045);
 }
-
-.stButton > button {
-    background: #245A40;
-    color: white;
-    border-radius: 10px;
-    border: none;
-    padding: 12px 20px;
+div[data-testid="stMetricLabel"] { color: #718276 !important; }
+div[data-testid="stMetricValue"] { color: #204D35 !important; font-family: 'Manrope', sans-serif; }
+div[data-testid="stVerticalBlockBorderWrapper"] { border-radius: 16px; }
+.stButton > button, .stDownloadButton > button {
+    background: #245B3D; color: white; border: 0; border-radius: 10px;
+    padding: 0.62rem 1.1rem; font-weight: 700; transition: .2s;
 }
-
-.stButton > button:hover {
-    background: #347650;
-    color: white;
+.stButton > button:hover, .stDownloadButton > button:hover {
+    background: #34764F; color: white; border: 0;
 }
+div[data-baseweb="select"] > div, div[data-baseweb="input"] > div {
+    border-radius: 10px; border-color: #DCE7DC; background: white;
+}
+[data-testid="stDataFrame"] { border: 1px solid #E2EAE0; border-radius: 12px; overflow: hidden; }
+hr { border-color: #E0E9DF; }
+.hero {
+    background: linear-gradient(115deg, #173D2D 0%, #245B3D 68%, #4C8056 100%);
+    padding: 30px 34px; border-radius: 22px; color: white; margin-bottom: 22px;
+    box-shadow: 0 12px 30px rgba(23,61,45,.12);
+}
+.hero h1 { color: white !important; font-size: 2.25rem; margin: 0 0 7px 0; }
+.hero p { color: #DDEBE0 !important; margin: 0; font-size: 1rem; }
+.eyebrow { color: #B9D8C1; text-transform: uppercase; letter-spacing: 2px; font-size: .72rem; font-weight: 700; }
+.section-kicker { color: #62806B; font-size: .75rem; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; }
+.info-card {
+    background: white; padding: 20px; border: 1px solid #E4ECE2; border-radius: 16px;
+    min-height: 120px; box-shadow: 0 5px 18px rgba(30,65,43,0.035);
+}
+.info-card h3 { font-size: 1rem; margin: 0 0 7px; }
+.info-card p { font-size: .88rem; margin: 0; }
+.result-card {
+    background: #E8F3E9; border: 1px solid #CDE2D0; border-radius: 16px;
+    padding: 22px; color: #1E5132;
+}
+.result-card h2 { margin: 0; color: #1E5132; }
+.small-muted { color: #819187; font-size: .82rem; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -59,180 +88,380 @@ SHEET_ID = "17PxvCQ0vYoLQ4uXG1h9T3qVRoKiFicY2N_Yii5CXMws"
 GID = "22198855"
 DATA_URL = f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/export?format=csv&gid={GID}"
 
-FEATURES = [
-    "Sunlight_Hours", "Temperature", "Humidity",
-    "Soil_Type", "Water_Frequency", "Fertilizer_Type"
-]
+FEATURES = ["Sunlight_Hours", "Temperature", "Humidity",
+            "Soil_Type", "Water_Frequency", "Fertilizer_Type"]
 NUMERIC = ["Sunlight_Hours", "Temperature", "Humidity"]
-CATEGORICAL = ["Soil_Type", "Water_Frequency", "Fertilizer_Type"]
 TARGET = "Growth_Milestone"
 
-@st.cache_data
-def load_data():
+# Keep the category mapping used in the original Colab notebook.
+MAP_SOIL = {"sandy": 1, "clay": 2, "loam": 3}
+MAP_WATER = {"bi-weekly": 1, "weekly": 2, "daily": 3}
+MAP_FERTILIZER = {"none": 1, "chemical": 2, "organic": 3}
+
+@st.cache_data(ttl=600)
+def load_dataset():
     data = pd.read_csv(DATA_URL)
-    missing = [c for c in FEATURES + [TARGET] if c not in data.columns]
+    required = FEATURES + [TARGET]
+    missing = [col for col in required if col not in data.columns]
     if missing:
-        raise ValueError(f"Kolom tidak ditemukan pada Google Sheet: {missing}")
-    data = data.drop_duplicates().dropna(subset=FEATURES + [TARGET]).copy()
+        raise ValueError(f"Kolom berikut tidak ditemukan di Google Sheets: {missing}")
+    data = data.drop_duplicates().dropna(subset=required).copy()
     for col in NUMERIC:
         data[col] = pd.to_numeric(data[col], errors="coerce")
     data = data.dropna(subset=NUMERIC)
-    for col in CATEGORICAL:
+    for col in ["Soil_Type", "Water_Frequency", "Fertilizer_Type"]:
         data[col] = data[col].astype(str).str.strip().str.lower()
+    data["Soil_Type"] = data["Soil_Type"].map(MAP_SOIL)
+    data["Water_Frequency"] = data["Water_Frequency"].map(MAP_WATER)
+    data["Fertilizer_Type"] = data["Fertilizer_Type"].map(MAP_FERTILIZER)
+    data = data.dropna(subset=["Soil_Type", "Water_Frequency", "Fertilizer_Type"])
+    data["Soil_Type"] = data["Soil_Type"].astype(int)
+    data["Water_Frequency"] = data["Water_Frequency"].astype(int)
+    data["Fertilizer_Type"] = data["Fertilizer_Type"].astype(int)
     return data
 
-def make_preprocessor():
-    numeric_pipe = Pipeline([
-        ("imputer", SimpleImputer(strategy="median")),
-        ("scaler", StandardScaler())
-    ])
-    categorical_pipe = Pipeline([
-        ("imputer", SimpleImputer(strategy="most_frequent")),
-        ("onehot", OneHotEncoder(handle_unknown="ignore", sparse_output=False))
-    ])
-    return ColumnTransformer([
-        ("numeric", numeric_pipe, NUMERIC),
-        ("categorical", categorical_pipe, CATEGORICAL)
-    ])
-
 @st.cache_resource
-def train_models(data):
-    X = data[FEATURES]
-    y = data[TARGET]
+def fit_models(data):
+    X = data[FEATURES].copy()
+    y = data[TARGET].copy()
     if y.nunique() != 2:
-        raise ValueError(f"{TARGET} harus memiliki dua kelas untuk klasifikasi biner. Ditemukan: {list(y.unique())}")
-    counts = y.value_counts()
-    if counts.min() < 2:
-        raise ValueError("Setiap kelas membutuhkan minimal dua data untuk train-test split.")
+        raise ValueError(f"Target {TARGET} seharusnya memiliki dua kelas. Ditemukan: {list(y.unique())}")
+    if y.value_counts().min() < 2:
+        raise ValueError("Setiap kelas target memerlukan minimal dua baris data.")
     X_train, X_test, y_train, y_test = train_test_split(
         X, y, test_size=0.2, random_state=42, stratify=y
     )
+
     candidates = {
-        "Logistic Regression": LogisticRegression(max_iter=10000, random_state=42),
+        "Logistic Regression": Pipeline([
+            ("scaler", StandardScaler()),
+            ("model", LogisticRegression(max_iter=10000, random_state=42))
+        ]),
         "Decision Tree": DecisionTreeClassifier(max_depth=3, random_state=42),
-        "Naive Bayes": GaussianNB()
+        "Naive Bayes": Pipeline([
+            ("scaler", StandardScaler()),
+            ("model", GaussianNB())
+        ])
     }
-    trained, rows = {}, []
-    min_class_train = y_train.value_counts().min()
-    folds = min(10, int(min_class_train))
-    cv = StratifiedKFold(n_splits=folds, shuffle=True, random_state=42) if folds >= 2 else None
-    for name, estimator in candidates.items():
-        pipe = Pipeline([("preprocess", make_preprocessor()), ("model", estimator)])
-        pipe.fit(X_train, y_train)
-        pred = pipe.predict(X_test)
-        cv_mean = float(np.mean(cross_val_score(pipe, X_train, y_train, cv=cv, scoring="accuracy"))) if cv else np.nan
-        trained[name] = pipe
-        rows.append({
+
+    minimum = int(y_train.value_counts().min())
+    n_splits = min(10, minimum)
+    cv = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=42) if n_splits >= 2 else None
+
+    fitted, records, predictions = {}, [], {}
+    for name, model in candidates.items():
+        model.fit(X_train, y_train)
+        pred = model.predict(X_test)
+        predictions[name] = pred
+        cv_score = float(cross_val_score(model, X_train, y_train, cv=cv, scoring="accuracy").mean()) if cv else np.nan
+        records.append({
             "Model": name,
-            "Train accuracy": pipe.score(X_train, y_train),
-            "CV accuracy": cv_mean,
-            "Test accuracy": accuracy_score(y_test, pred),
-            "Test F1": f1_score(y_test, pred, pos_label=sorted(y.unique())[-1], zero_division=0)
+            "Training Accuracy": accuracy_score(y_train, model.predict(X_train)),
+            "Cross-validation Accuracy": cv_score,
+            "Test Accuracy": accuracy_score(y_test, pred),
+            "Test F1-score": f1_score(y_test, pred, average="weighted", zero_division=0)
         })
-    return trained, pd.DataFrame(rows), X_test, y_test
+        fitted[name] = model
 
-st.title("🌱 Plant Growth Milestone Predictor")
-st.caption("Aplikasi klasifikasi Growth_Milestone berdasarkan dataset project kelompok.")
-st.info("Aplikasi mengambil dataset dari Google Sheets yang digunakan pada notebook Colab. Pastikan spreadsheet dapat dibaca melalui link publik.")
+    return fitted, pd.DataFrame(records), X_train, X_test, y_train, y_test, predictions
 
-try:
-    df = load_data()
-    models, results, X_test, y_test = train_models(df)
-except Exception as e:
-    st.error(f"Tidak dapat memuat atau melatih model: {e}")
-    st.stop()
+def hero(eyebrow, title, subtitle):
+    st.markdown(
+        f'<div class="hero"><div class="eyebrow">{eyebrow}</div>'
+        f'<h1>{title}</h1><p>{subtitle}</p></div>',
+        unsafe_allow_html=True
+    )
 
+def metric_card(label, value, help_text=None):
+    st.metric(label, value, help=help_text)
+
+# ============================================================
+# LOAD + TRAIN
+# ============================================================
+with st.spinner("Memuat dataset dan menyiapkan model..."):
+    try:
+        df = load_dataset()
+        models, metrics, X_train, X_test, y_train, y_test, predictions = fit_models(df)
+    except Exception as error:
+        st.error(f"Aplikasi belum dapat memuat dataset atau model: {error}")
+        st.info("Pastikan Google Sheets dapat diakses oleh aplikasi Streamlit dan kolom dataset tidak berubah.")
+        st.stop()
+
+# ============================================================
+# SIDEBAR NAVIGATION
+# ============================================================
 with st.sidebar:
-    st.header("Navigasi")
-    page = st.radio("Pilih halaman", ["Prediksi", "Evaluasi Model", "Tentang Dataset"])
+    st.markdown("## 🌱 PlantVision AI")
+    st.caption("PLANT GROWTH INTELLIGENCE")
+    st.markdown("---")
+    page = st.radio(
+        "MENU UTAMA",
+        ["Home Dashboard", "Plant Prediction", "Model Evaluation", "Dataset Explorer", "About Project"],
+        label_visibility="visible"
+    )
+    st.markdown("---")
+    st.caption("PROJECT • ARTIFICIAL INTELLIGENCE")
+    st.caption("Growth Milestone Classification")
 
-if page == "Prediksi":
-    st.subheader("Prediksi pertumbuhan tanaman")
-    st.write("Masukkan kondisi tanaman untuk memperkirakan nilai Growth_Milestone.")
-    c1, c2, c3 = st.columns(3)
-    with c1:
-        sunlight = st.number_input("Sunlight Hours", min_value=0.0, max_value=24.0, value=float(df.Sunlight_Hours.median()), step=0.5)
-        temperature = st.number_input("Temperature", value=float(df.Temperature.median()), step=0.5)
-    with c2:
-        humidity = st.number_input("Humidity", min_value=0.0, max_value=100.0, value=float(df.Humidity.median()), step=1.0)
-        soil = st.selectbox("Soil Type", sorted(df.Soil_Type.unique()))
-    with c3:
-        water = st.selectbox("Water Frequency", sorted(df.Water_Frequency.unique()))
-        fertilizer = st.selectbox("Fertilizer Type", sorted(df.Fertilizer_Type.unique()))
-    selected_model = st.selectbox("Pilih model", list(models.keys()))
-    if st.button("Prediksi Growth Milestone", type="primary"):
-        sample = pd.DataFrame([{
+# ============================================================
+# 1. HOME DASHBOARD
+# ============================================================
+if page == "Home Dashboard":
+    hero("PLANT GROWTH INTELLIGENCE", "Plant Growth Analytics",
+         "Dashboard prediksi milestone pertumbuhan tanaman berbasis Machine Learning.")
+    st.markdown('<div class="section-kicker">PROJECT OVERVIEW</div>', unsafe_allow_html=True)
+    c1, c2, c3, c4 = st.columns(4)
+    with c1: metric_card("Total data bersih", f"{len(df):,}")
+    with c2: metric_card("Jumlah fitur", str(len(FEATURES)))
+    with c3: metric_card("Algoritma", "3")
+    with c4: metric_card("Target class", str(df[TARGET].nunique()))
+
+    st.write("")
+    left, right = st.columns([1.25, 1])
+    with left:
+        st.subheader("Distribusi Growth Milestone")
+        target_counts = df[TARGET].value_counts().sort_index()
+        fig, ax = plt.subplots(figsize=(7, 3.6))
+        bars = ax.bar(target_counts.index.astype(str), target_counts.values,
+                      color=["#9DBFA3", "#2D6846"][:len(target_counts)], width=.55)
+        ax.set_xlabel("Growth Milestone")
+        ax.set_ylabel("Jumlah data")
+        ax.spines[["top", "right"]].set_visible(False)
+        ax.grid(axis="y", alpha=.18)
+        for bar in bars:
+            ax.text(bar.get_x()+bar.get_width()/2, bar.get_height(),
+                    f"{int(bar.get_height())}", ha="center", va="bottom", fontsize=10)
+        fig.tight_layout()
+        st.pyplot(fig, use_container_width=True)
+        plt.close(fig)
+    with right:
+        st.subheader("Ringkasan Model")
+        display_metrics = metrics[["Model", "Test Accuracy"]].sort_values("Test Accuracy", ascending=False)
+        st.dataframe(display_metrics.style.format({"Test Accuracy": "{:.1%}"}),
+                     hide_index=True, use_container_width=True)
+        best = metrics.sort_values("Test Accuracy", ascending=False).iloc[0]
+        st.markdown(f"""
+        <div class="result-card">
+          <div class="section-kicker">BEST TEST ACCURACY</div>
+          <h2>{best['Test Accuracy']:.1%}</h2>
+          <b>{best['Model']}</b>
+          <p class="small-muted">Berdasarkan pembagian data uji yang sama.</p>
+        </div>
+        """, unsafe_allow_html=True)
+
+    st.write("")
+    st.subheader("Fitur yang digunakan")
+    cards = st.columns(3)
+    feature_info = [
+        ("☀️ Sunlight Hours", "Durasi paparan sinar matahari."),
+        ("🌡️ Temperature", "Suhu lingkungan tanaman."),
+        ("💧 Humidity", "Kelembapan lingkungan."),
+        ("🪴 Soil Type", "Jenis tanah: sandy, clay, atau loam."),
+        ("🚿 Water Frequency", "Frekuensi penyiraman."),
+        ("🌿 Fertilizer Type", "Jenis pupuk yang digunakan.")
+    ]
+    for i, (title, desc) in enumerate(feature_info):
+        with cards[i % 3]:
+            st.markdown(f'<div class="info-card"><h3>{title}</h3><p>{desc}</p></div>', unsafe_allow_html=True)
+        if i in [2]:
+            cards = st.columns(3)
+
+# ============================================================
+# 2. PLANT PREDICTION
+# ============================================================
+elif page == "Plant Prediction":
+    hero("INTERACTIVE PREDICTION", "Plant Growth Prediction",
+         "Masukkan kondisi tanaman untuk mendapatkan estimasi Growth Milestone.")
+    st.subheader("Plant condition")
+    st.caption("Isi enam fitur berikut sesuai kondisi tanaman.")
+    with st.form("prediction_form"):
+        a, b, c = st.columns(3)
+        with a:
+            sunlight = st.number_input("☀️ Sunlight Hours", min_value=0.0, max_value=24.0,
+                                       value=float(df.Sunlight_Hours.median()), step=0.5)
+            temperature = st.number_input("🌡️ Temperature", value=float(df.Temperature.median()), step=0.5)
+        with b:
+            humidity = st.number_input("💧 Humidity", min_value=0.0, max_value=100.0,
+                                       value=float(df.Humidity.median()), step=1.0)
+            soil_label = st.selectbox("🪴 Soil Type", ["sandy", "clay", "loam"])
+        with c:
+            water_label = st.selectbox("🚿 Water Frequency", ["bi-weekly", "weekly", "daily"])
+            fertilizer_label = st.selectbox("🌿 Fertilizer Type", ["none", "chemical", "organic"])
+        selected_model = st.selectbox("Model algorithm", list(models.keys()))
+        submitted = st.form_submit_button("🌱 Predict Growth Milestone", use_container_width=True)
+
+    if submitted:
+        input_df = pd.DataFrame([{
             "Sunlight_Hours": sunlight,
             "Temperature": temperature,
             "Humidity": humidity,
-            "Soil_Type": soil,
-            "Water_Frequency": water,
-            "Fertilizer_Type": fertilizer
+            "Soil_Type": MAP_SOIL[soil_label],
+            "Water_Frequency": MAP_WATER[water_label],
+            "Fertilizer_Type": MAP_FERTILIZER[fertilizer_label]
         }], columns=FEATURES)
-        model = models[selected_model]
-        prediction = model.predict(sample)[0]
-        st.success(f"Prediksi Growth_Milestone: {prediction}")
-        if hasattr(model, "predict_proba"):
-            probabilities = model.predict_proba(sample)[0]
-            st.write("Probabilitas per kelas:")
-            st.dataframe(pd.DataFrame({"Kelas": model.classes_, "Probabilitas": probabilities}), hide_index=True, use_container_width=True)
+        chosen_model = models[selected_model]
+        predicted = chosen_model.predict(input_df)[0]
+        st.write("")
+        st.markdown('<div class="section-kicker">PREDICTION RESULT</div>', unsafe_allow_html=True)
+        result_label = "Berhasil mencapai milestone" if str(predicted) in ["1", "1.0", "True"] else "Tidak mencapai milestone"
+        st.markdown(f"""
+        <div class="result-card">
+          <div class="small-muted">Prediksi dari {selected_model}</div>
+          <h2>{result_label}</h2>
+          <p>Nilai kelas prediksi: <b>{predicted}</b></p>
+        </div>
+        """, unsafe_allow_html=True)
+        if hasattr(chosen_model, "predict_proba"):
+            probabilities = chosen_model.predict_proba(input_df)[0]
+            prob_df = pd.DataFrame({"Kelas": chosen_model.classes_.astype(str),
+                                    "Probabilitas": probabilities})
+            st.subheader("Prediction probability")
+            st.bar_chart(prob_df.set_index("Kelas"))
+        st.caption("Hasil merupakan estimasi model berdasarkan data pelatihan, bukan jaminan biologis.")
 
-elif page == "Evaluasi Model":
-    st.subheader("Perbandingan performa model")
-    st.dataframe(results.style.format({
-        "Train accuracy": "{:.3f}", "CV accuracy": "{:.3f}",
-        "Test accuracy": "{:.3f}", "Test F1": "{:.3f}"
-    }), hide_index=True, use_container_width=True)
-    best = results.sort_values("Test accuracy", ascending=False).iloc[0]
-    st.metric("Test accuracy tertinggi", f"{best['Test accuracy']:.1%}", best["Model"])
-    chosen = st.selectbox("Lihat confusion matrix", list(models.keys()))
-    pred = models[chosen].predict(X_test)
-    labels = list(models[chosen].classes_)
-    cm = confusion_matrix(y_test, pred, labels=labels)
-    st.write("Confusion Matrix Visualization")
-
-    fig, ax = plt.subplots(figsize=(6, 4))
-
-    im = ax.imshow(cm, cmap="Greens")
-
-    ax.set_xticks(range(len(labels)))
-    ax.set_yticks(range(len(labels)))
-
-    ax.set_xticklabels(labels)
-    ax.set_yticklabels(labels)
-
-    ax.set_xlabel("Predicted Label")
-    ax.set_ylabel("Actual Label")
-
-    for i in range(len(labels)):
-        for j in range(len(labels)):
-            ax.text(j, i, cm[i, j],
-                ha="center",
-                va="center",
-                color="black",
-                fontsize=14)
-
-    ax.set_title("Confusion Matrix")
-
-    fig.colorbar(im, ax=ax)
-
-    st.pyplot(fig)
+# ============================================================
+# 3. MODEL EVALUATION
+# ============================================================
+elif page == "Model Evaluation":
+    hero("MODEL PERFORMANCE", "Model Evaluation",
+         "Bandingkan performa Logistic Regression, Decision Tree, dan Naive Bayes.")
+    st.subheader("Performance comparison")
+    st.dataframe(
+        metrics.style.format({
+            "Training Accuracy": "{:.1%}",
+            "Cross-validation Accuracy": "{:.1%}",
+            "Test Accuracy": "{:.1%}",
+            "Test F1-score": "{:.3f}"
+        }).background_gradient(subset=["Test Accuracy"], cmap="Greens"),
+        hide_index=True, use_container_width=True
+    )
+    fig, ax = plt.subplots(figsize=(9, 4))
+    plot_df = metrics.set_index("Model")[["Training Accuracy", "Cross-validation Accuracy", "Test Accuracy"]]
+    plot_df.plot(kind="bar", ax=ax, color=["#A9C9AE", "#6D9D78", "#245B3D"], width=.72)
+    ax.set_ylim(0, 1)
+    ax.set_ylabel("Score")
+    ax.set_xlabel("")
+    ax.set_title("Accuracy comparison")
+    ax.legend(frameon=False, ncol=3, loc="lower right")
+    ax.grid(axis="y", alpha=.2)
+    ax.spines[["top", "right"]].set_visible(False)
+    plt.xticks(rotation=0)
+    fig.tight_layout()
+    st.pyplot(fig, use_container_width=True)
     plt.close(fig)
-    st.text("Classification report")
-    st.code(classification_report(y_test, pred, zero_division=0))
 
+    st.divider()
+    st.subheader("Confusion matrix")
+    chosen = st.selectbox("Pilih model untuk melihat confusion matrix", list(models.keys()))
+    pred = predictions[chosen]
+    labels = sorted(pd.Series(y_test).unique())
+    cm = confusion_matrix(y_test, pred, labels=labels)
+    fig, ax = plt.subplots(figsize=(5.5, 4))
+    sns.heatmap(cm, annot=True, fmt="d", cmap="Greens", cbar=False,
+                xticklabels=[f"Prediksi {x}" for x in labels],
+                yticklabels=[f"Aktual {x}" for x in labels], ax=ax,
+                linewidths=1, linecolor="white")
+    ax.set_xlabel("Predicted label")
+    ax.set_ylabel("Actual label")
+    ax.set_title(f"Confusion Matrix — {chosen}")
+    fig.tight_layout()
+    st.pyplot(fig, use_container_width=False)
+    plt.close(fig)
+
+    st.subheader("Classification report")
+    report = classification_report(y_test, pred, output_dict=True, zero_division=0)
+    report_df = pd.DataFrame(report).transpose()
+    st.dataframe(report_df.style.format("{:.3f}"), use_container_width=True)
+
+# ============================================================
+# 4. DATASET EXPLORER
+# ============================================================
+elif page == "Dataset Explorer":
+    hero("DATA UNDERSTANDING", "Dataset Explorer",
+         "Jelajahi struktur, distribusi, dan ringkasan statistik dataset tanaman.")
+    c1, c2, c3 = st.columns(3)
+    with c1: metric_card("Rows", f"{df.shape[0]:,}")
+    with c2: metric_card("Columns", str(df.shape[1]))
+    with c3: metric_card("Missing values", str(int(df.isna().sum().sum())))
+    st.subheader("Dataset preview")
+    st.dataframe(df, use_container_width=True, height=350)
+    st.download_button("⬇️ Download cleaned dataset (CSV)",
+                       data=df.to_csv(index=False).encode("utf-8"),
+                       file_name="plant_growth_cleaned.csv",
+                       mime="text/csv")
+    st.divider()
+    left, right = st.columns(2)
+    with left:
+        st.subheader("Numerical feature distribution")
+        numeric_choice = st.selectbox("Pilih fitur numerik", NUMERIC)
+        fig, ax = plt.subplots(figsize=(6, 3.6))
+        sns.histplot(df[numeric_choice], kde=True, color="#397A50", ax=ax)
+        ax.set_title(numeric_choice)
+        ax.spines[["top", "right"]].set_visible(False)
+        fig.tight_layout()
+        st.pyplot(fig, use_container_width=True)
+        plt.close(fig)
+    with right:
+        st.subheader("Categorical feature distribution")
+        category_choice = st.selectbox("Pilih fitur kategorikal",
+                                       ["Soil_Type", "Water_Frequency", "Fertilizer_Type"])
+        counts = df[category_choice].value_counts()
+        fig, ax = plt.subplots(figsize=(6, 3.6))
+        ax.bar(counts.index.astype(str), counts.values, color="#6D9D78", width=.6)
+        ax.set_ylabel("Jumlah")
+        ax.set_title(category_choice)
+        ax.spines[["top", "right"]].set_visible(False)
+        fig.tight_layout()
+        st.pyplot(fig, use_container_width=True)
+        plt.close(fig)
+    st.subheader("Statistical summary")
+    st.dataframe(df[NUMERIC].describe().T, use_container_width=True)
+
+# ============================================================
+# 5. ABOUT PROJECT
+# ============================================================
 else:
-    st.subheader("Informasi dataset")
-    st.write("Sumber data: Google Sheets yang dirujuk dalam notebook Colab.")
-    st.write(f"Jumlah baris setelah pembersihan: **{len(df)}**")
-    st.write(f"Jumlah fitur: **{len(FEATURES)}**")
-    st.write("Fitur numerik:", ", ".join(NUMERIC))
-    st.write("Fitur kategorikal:", ", ".join(CATEGORICAL))
-    st.write("Target:", TARGET)
-    st.write("Distribusi target")
-    st.bar_chart(df[TARGET].value_counts())
-    st.write("Pratinjau data")
-    st.dataframe(df.head(20), use_container_width=True)
+    hero("ABOUT THE PROJECT", "About Plant Growth Predictor",
+         "Informasi tujuan, data, metode, dan kontribusi anggota project.")
+    st.subheader("Project overview")
+    st.write("""
+    Project ini mengembangkan pendekatan supervised machine learning untuk
+    memprediksi apakah tanaman mencapai Growth Milestone berdasarkan kondisi
+    lingkungan dan perawatan tanaman. Target `Growth_Milestone` diperlakukan
+    sebagai masalah klasifikasi biner, sesuai penjelasan pada notebook.
+    """)
+    st.subheader("Input features")
+    st.markdown("""
+    - **Sunlight_Hours** — durasi paparan cahaya matahari.
+    - **Temperature** — suhu.
+    - **Humidity** — kelembapan.
+    - **Soil_Type** — tipe tanah.
+    - **Water_Frequency** — frekuensi penyiraman.
+    - **Fertilizer_Type** — jenis pupuk.
+    """)
+    st.subheader("Algorithms")
+    alg1, alg2, alg3 = st.columns(3)
+    with alg1:
+        st.markdown('<div class="info-card"><h3>Logistic Regression</h3><p>Model klasifikasi linear untuk memperkirakan kelas target biner.</p></div>', unsafe_allow_html=True)
+    with alg2:
+        st.markdown('<div class="info-card"><h3>Decision Tree</h3><p>Model berbasis aturan keputusan dengan batas kedalaman 3.</p></div>', unsafe_allow_html=True)
+    with alg3:
+        st.markdown('<div class="info-card"><h3>Gaussian Naive Bayes</h3><p>Model probabilistik berbasis teorema Bayes dengan asumsi Gaussian.</p></div>', unsafe_allow_html=True)
 
-st.divider()
-st.caption("Dibuat menggunakan Streamlit, pandas, dan scikit-learn. Hasil prediksi merupakan estimasi model, bukan jaminan hasil biologis.")
+    st.subheader("Project contributors")
+    contributors = pd.DataFrame([
+        {"Nama": "Karsten Hans Polim", "NIM": "2902595282", "Kontribusi notebook": "Exploratory Data Analysis"},
+        {"Nama": "Matthew Samuel Rempas", "NIM": "2902673113", "Kontribusi notebook": "Model creation / Logistic Regression"},
+        {"Nama": "Deazra Aqilla Tadjudin", "NIM": "2902662412", "Kontribusi notebook": "Logistic Regression tuning"},
+        {"Nama": "Radiar Alwan Segara", "NIM": "2902678013", "Kontribusi notebook": "Decision Tree"},
+        {"Nama": "Arden Rifat Pandya", "NIM": "2902654436", "Kontribusi notebook": "Naive Bayes"}
+    ])
+    st.dataframe(contributors, hide_index=True, use_container_width=True)
+    st.info("Nama dan kontribusi ditampilkan berdasarkan informasi yang tercantum pada notebook yang diunggah.")
+
+st.markdown("---")
+st.markdown(
+    '<div style="text-align:center;color:#8A9A8D;font-size:.8rem;">'
+    '🌱 PlantVision AI · Plant Growth Milestone Prediction · Built with Streamlit & Scikit-learn'
+    '</div>', unsafe_allow_html=True
+)
