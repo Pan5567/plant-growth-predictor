@@ -46,7 +46,7 @@ def make_preprocessor():
     ])
     categorical_pipe = Pipeline([
         ("imputer", SimpleImputer(strategy="most_frequent")),
-        ("onehot", OneHotEncoder(handle_unknown="ignore", sparse=False))
+        ("onehot", OneHotEncoder(handle_unknown="ignore", sparse_output=False))
     ])
     return ColumnTransformer([
         ("numeric", numeric_pipe, NUMERIC),
