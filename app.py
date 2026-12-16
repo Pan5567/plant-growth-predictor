@@ -14,6 +14,47 @@ from sklearn.metrics import accuracy_score, f1_score, confusion_matrix, classifi
 
 st.set_page_config(page_title="Plant Growth Predictor", page_icon="🌱", layout="wide")
 
+st.markdown("""
+<style>
+.stApp {
+    background-color: #F5F8F3;
+}
+
+section[data-testid="stSidebar"] {
+    background-color: #173D30;
+}
+
+section[data-testid="stSidebar"] * {
+    color: white;
+}
+
+h1, h2, h3 {
+    color: #244F3A;
+    font-weight: 700;
+}
+
+div[data-testid="stMetric"] {
+    background: white;
+    padding: 20px;
+    border-radius: 15px;
+    border: 1px solid #E3EBE2;
+}
+
+.stButton > button {
+    background: #245A40;
+    color: white;
+    border-radius: 10px;
+    border: none;
+    padding: 12px 20px;
+}
+
+.stButton > button:hover {
+    background: #347650;
+    color: white;
+}
+</style>
+""", unsafe_allow_html=True)
+
 SHEET_ID = "17PxvCQ0vYoLQ4uXG1h9T3qVRoKiFicY2N_Yii5CXMws"
 GID = "22198855"
 DATA_URL = f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/export?format=csv&gid={GID}"
