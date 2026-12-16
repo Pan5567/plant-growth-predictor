@@ -299,25 +299,94 @@ elif page == "Plant Prediction":
             "Water_Frequency": MAP_WATER[water_label],
             "Fertilizer_Type": MAP_FERTILIZER[fertilizer_label]
         }], columns=FEATURES)
+
         chosen_model = models[selected_model]
         predicted = chosen_model.predict(input_df)[0]
-        st.write("")
-        st.markdown('<div class="section-kicker">PREDICTION RESULT</div>', unsafe_allow_html=True)
-        result_label = "Berhasil mencapai milestone" if str(predicted) in ["1", "1.0", "True"] else "Tidak mencapai milestone"
+        predicted_text = str(predicted)
+        positive_class = predicted_text in ["1", "1.0", "True"]
+        result_label = "Growth Milestone: Class 1" if positive_class else "Growth Milestone: Class 0"
+
+        st.session_state["last_prediction"] = {
+            "model": selected_model,
+            "predicted": predicted_text,
+            "input": {
+                "Sunlight Hours": sunlight,
+                "Temperature": temperature,
+                "Humidity": humidity,
+                "Soil Type": soil_label.title(),
+                "Water Frequency": water_label.title(),
+                "Fertilizer Type": fertilizer_label.title()
+            }
+        }
+
+        st.markdown("---")
+        st.markdown('<div class="section-kicker">YOUR PREDICTION</div>', unsafe_allow_html=True)
         st.markdown(f"""
         <div class="result-card">
-          <div class="small-muted">Prediksi dari {selected_model}</div>
-          <h2>{result_label}</h2>
-          <p>Nilai kelas prediksi: <b>{predicted}</b></p>
+          <div class="small-muted">MODEL RESULT · {selected_model}</div>
+          <h2 style="font-size:1.8rem;margin-top:8px;">{result_label}</h2>
+          <p style="margin-bottom:0;">Output kelas model: <b>{predicted_text}</b></p>
         </div>
         """, unsafe_allow_html=True)
+
         if hasattr(chosen_model, "predict_proba"):
             probabilities = chosen_model.predict_proba(input_df)[0]
-            prob_df = pd.DataFrame({"Kelas": chosen_model.classes_.astype(str),
-                                    "Probabilitas": probabilities})
+            classes = chosen_model.classes_
+            prob_df = pd.DataFrame({
+                "Kelas": [str(x) for x in classes],
+                "Probabilitas": probabilities
+            }).sort_values("Probabilitas", ascending=False)
+
+            best_probability = float(np.max(probabilities))
+            m1, m2, m3 = st.columns(3)
+            with m1:
+                st.metric("Model digunakan", selected_model)
+            with m2:
+                st.metric("Kelas prediksi", predicted_text)
+            with m3:
+                st.metric("Probabilitas kelas terpilih", f"{best_probability:.1%}")
+
             st.subheader("Prediction probability")
-            st.bar_chart(prob_df.set_index("Kelas"))
-        st.caption("Hasil merupakan estimasi model berdasarkan data pelatihan, bukan jaminan biologis.")
+            prob_left, prob_right = st.columns([1.35, 1])
+            with prob_left:
+                fig, ax = plt.subplots(figsize=(7, 3.2))
+                bar_colors = ["#2D6846" if str(cls) == predicted_text else "#A9C9AE"
+                              for cls in classes]
+                bars = ax.barh([f"Class {x}" for x in classes], probabilities,
+                               color=bar_colors, height=.52)
+                ax.set_xlim(0, 1)
+                ax.set_xlabel("Probability")
+                ax.set_title("Probability by predicted class")
+                ax.grid(axis="x", alpha=.18)
+                ax.spines[["top", "right", "left"]].set_visible(False)
+                for bar, value in zip(bars, probabilities):
+                    ax.text(min(value + .025, .91), bar.get_y() + bar.get_height()/2,
+                            f"{value:.1%}", va="center", fontsize=10)
+                fig.tight_layout()
+                st.pyplot(fig, use_container_width=True)
+                plt.close(fig)
+            with prob_right:
+                st.markdown("**Probability details**")
+                st.dataframe(
+                    prob_df.style.format({"Probabilitas": "{:.1%}"}),
+                    hide_index=True, use_container_width=True
+                )
+                st.caption("Probabilitas adalah keluaran model, bukan jaminan tingkat keberhasilan tanaman.")
+
+        st.subheader("Input summary")
+        summary = st.session_state["last_prediction"]["input"]
+        s1, s2, s3 = st.columns(3)
+        with s1:
+            st.metric("☀️ Sunlight Hours", f'{summary["Sunlight Hours"]:g}')
+            st.metric("🌡️ Temperature", f'{summary["Temperature"]:g}')
+        with s2:
+            st.metric("💧 Humidity", f'{summary["Humidity"]:g}')
+            st.metric("🪴 Soil Type", summary["Soil Type"])
+        with s3:
+            st.metric("🚿 Water Frequency", summary["Water Frequency"])
+            st.metric("🌿 Fertilizer Type", summary["Fertilizer Type"])
+
+        st.caption("Hasil merupakan estimasi berdasarkan pola pada dataset dan model yang dipilih. Kelas 0/1 mengikuti label pada dataset; interpretasi biologisnya perlu merujuk pada definisi target project.")
 
 # ============================================================
 # 3. MODEL EVALUATION
