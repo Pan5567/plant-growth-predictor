@@ -1,6 +1,7 @@
 import streamlit as st
 import pandas as pd
 import numpy as np
+import matplotlib.pyplot as plt
 from sklearn.model_selection import train_test_split, StratifiedKFold, cross_val_score
 from sklearn.compose import ColumnTransformer
 from sklearn.pipeline import Pipeline
@@ -147,9 +148,35 @@ elif page == "Evaluasi Model":
     pred = models[chosen].predict(X_test)
     labels = list(models[chosen].classes_)
     cm = confusion_matrix(y_test, pred, labels=labels)
-    st.write("Confusion matrix")
-    st.dataframe(pd.DataFrame(cm, index=[f"Aktual {x}" for x in labels],
-                              columns=[f"Prediksi {x}" for x in labels]), use_container_width=True)
+    st.write("Confusion Matrix Visualization")
+
+    fig, ax = plt.subplots(figsize=(6, 4))
+
+    im = ax.imshow(cm, cmap="Greens")
+
+    ax.set_xticks(range(len(labels)))
+    ax.set_yticks(range(len(labels)))
+
+    ax.set_xticklabels(labels)
+    ax.set_yticklabels(labels)
+
+    ax.set_xlabel("Predicted Label")
+    ax.set_ylabel("Actual Label")
+
+    for i in range(len(labels)):
+        for j in range(len(labels)):
+            ax.text(j, i, cm[i, j],
+                ha="center",
+                va="center",
+                color="black",
+                fontsize=14)
+
+    ax.set_title("Confusion Matrix")
+
+    fig.colorbar(im, ax=ax)
+
+    st.pyplot(fig)
+    plt.close(fig)
     st.text("Classification report")
     st.code(classification_report(y_test, pred, zero_division=0))
 
